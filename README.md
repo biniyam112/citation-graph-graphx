@@ -211,8 +211,19 @@ val lpa = vertexResult(LabelPropagation.run(graph, 10)).toDF("id", "community")
 val scc = vertexResult(graph.stronglyConnectedComponents(10)).toDF("id", "scc")
 ```
 
-PageRank is the dynamic version, which runs until the ranks change by less than 0.0001,
-with the usual reset probability of 0.15. Connected components finds groups of papers
+PageRank is built into GraphX and runs as a loop. In each iteration, every paper splits
+its current rank equally among the papers it cites, and its new rank is
+0.15 + 0.85 × (the sum of the shares it received). The two parameters of
+`pageRank(0.0001, 0.15)` control this loop:
+
+- **Reset probability, 0.15.** The chance that a reader stops following citations and
+  jumps to a random paper. It is the standard value, and it gives every paper a small base
+  rank, so papers that are never cited still have a score.
+- **Tolerance, 0.0001.** The loop stops when no paper's rank changes by more than this
+  amount between two iterations. This is the dynamic version of PageRank, which runs until
+  the ranks are stable.
+
+GraphX scales the final ranks so that their average is 1. Connected components finds groups of papers
 that are linked in either direction. Strongly connected components finds citation
 cycles, since in a citation graph that only points back in time, every strongly
 connected component would be a single paper. Triangle counting gives the clustering of
@@ -314,9 +325,10 @@ needs a time correction before it can be read as a measure of importance.
 
 ![PageRank vs. citations](figures/fig2_pagerank_vs_citations.png)
 
-Label propagation, which only uses the citations and not the text, found communities
-that match real research areas of the field. The modularity is 0.56, and 69% of the
-citations stay inside a community. The largest communities are string compactifications
+Label propagation, which uses only the citations, found communities that match real
+research areas of the field. The modularity is 0.56, and values above about 0.3 are
+usually taken as strong community structure. Also, 69% of the citations stay inside a
+community. The largest communities are string compactifications
 and D-branes (5,093 papers), AdS/CFT holography (2,488), tachyon condensation (1,137),
 Randall-Sundrum braneworlds (1,135) and Seiberg-Witten theory (679). These names come
 from the top words and top papers the job found for each community.
@@ -331,9 +343,13 @@ The same network can be explored interactively at
 
 The number of submissions grew from 1,120 in 1992 to 3,204 in 2002, and the median
 citation is to a paper only 18 months older, which shows how fast the field moves
-(figure 3). Also, 943 citations point to a later paper. These were added when authors
-revised their papers on arXiv, while the ID keeps the date of the first version. These
-few citations create 119 cycles, so the citation graph is not a directed acyclic graph,
+(figure 3).
+
+Also, 943 citations (0.27%) point to a paper submitted later than the citing paper. This
+happens when authors revise a paper on arXiv. The arXiv ID keeps the date of the first
+version, but a revised version can add references to papers written after it. For
+example, a paper first submitted in 1997 may get a second version in 1999 that cites a
+1998 paper. These few citations create 119 cycles, so the citation graph is not a directed acyclic graph,
 which matters for any algorithm that assumes the citations follow time order.
 
 ![By year](figures/fig3_by_year.png)
