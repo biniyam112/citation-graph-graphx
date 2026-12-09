@@ -1,0 +1,4 @@
+# Figures only (the analysis itself is the Scala/Spark job). Versions used: Python 3.11.
+pandas>=2.0
+matplotlib>=3.8
+networkx>=3.1
