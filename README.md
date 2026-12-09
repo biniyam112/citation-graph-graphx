@@ -203,6 +203,7 @@ an edge becomes a vertex. Each GraphX algorithm is then a single method call on 
 val graph = Graph.fromEdges(edges, 0,
   StorageLevel.MEMORY_AND_DISK, StorageLevel.MEMORY_AND_DISK).cache()
 
+// vertexResult keeps each algorithm's final vertex values (with a checkpoint)
 val pr  = vertexResult(graph.pageRank(0.0001, 0.15)).toDF("id", "pagerank")
 val wcc = vertexResult(graph.connectedComponents()).toDF("id", "wcc")
 val tri = vertexResult(graph.triangleCount()).toDF("id", "triangles")
@@ -216,10 +217,6 @@ that are linked in either direction. Strongly connected components finds citatio
 cycles, since in a citation graph that only points back in time, every strongly
 connected component would be a single paper. Triangle counting gives the clustering of
 the graph, and label propagation (10 steps) groups the papers into communities.
-
-The `vertexResult` helper keeps only the final vertex values of each algorithm and cuts
-the long RDD lineage that the iterations build, using `localCheckpoint()`. Without it,
-Spark recomputed whole algorithms when cached data was evicted from memory.
 
 ### 5.6 Analysis with Spark SQL
 
@@ -247,17 +244,7 @@ and k<sub>c</sub><sup>in</sup> are the total out-degree and in-degree of its pap
 m is the number of citations. It is computed with a `groupBy` over the communities and one
 aggregation. To describe each large community, the job finds the words that appear much
 more often in its titles and abstracts than in the whole dataset, using `split`,
-`explode`, `groupBy` and a `row_number()` window. Since all the results are small, they
-are collected to the driver and written as CSV files to `results/`.
-
-### 5.7 Figures and the interactive explorer
-
-`viz/make_figures.py` draws the figures from the CSV results with pandas, matplotlib and
-networkx. It also exports the 270 papers with the highest PageRank to an interactive
-explorer (`network.html`), a JavaScript page where the papers can be searched, filtered
-by community and year, and clicked to see their abstract and citations. The explorer is
-hosted on Cloudflare Pages at <https://hepth-citation-explorer.pages.dev> and was deployed
-with `npx wrangler pages deploy site --project-name hepth-citation-explorer`.
+`explode`, `groupBy` and a `row_number()` window.
 
 ## 6. Results
 
@@ -265,7 +252,7 @@ The table below summarizes the results of the run.
 
 | | |
 |---|---|
-| Papers / citations (after cleaning) | 27,769 / 352,768 |
+| Papers (after cleaning) | 27,769 |
 | Mean citations per paper | 12.7 (median 4); 16.5% of papers are never cited |
 | Most-cited paper | Maldacena, *The Large N Limit of Superconformal Field Theories and Supergravity* (2,414 citations) |
 | Largest weakly connected component | 27,400 papers (98.7%) |
@@ -339,19 +326,23 @@ them. Most of the effort went into managing how Spark runs the iterative algorit
 
 ## 8. Experience with Scala and GraphX
 
-Overall, working with GraphX in Scala was a good experience. The built-in algorithms are
-each one method call, and because the API is in Scala, the types of the graph and of each
-result are checked when the code is compiled. GraphX also works well with Spark SQL: the
-vertex results become DataFrames with `toDF`, and from there the joins, window functions
-and aggregations were straightforward. Most algorithms were fast on this data, with
-PageRank taking 31 seconds and label propagation 7.5 seconds on a laptop.
+Overall, GraphX was a good fit for this problem. It stores a graph as two RDDs, one for
+the vertices and one for the edges, so it builds directly on the RDD concepts of Spark
+Core: partitioning, transformations, caching and lazy evaluation. The built-in algorithms
+are each one method call, and because the API is in Scala, the types of the graph and of
+each result are checked when the code is compiled. GraphX also works well with the rest
+of the Spark ecosystem. The vertex results become DataFrames with `toDF`, and from there
+Spark SQL handles the joins, window functions and aggregations.
 
-The difficult part was managing how Spark runs the iterative algorithms. Each iteration
-adds to the RDD lineage, so caching and checkpointing had to be handled carefully, and
-strongly connected components alone took 166 seconds, 70% of the run. Also, GraphX is
-RDD-based and in maintenance mode, and GraphFrames, which is based on DataFrames, is the
-more actively developed option. My conclusion is that GraphX is a good choice when the
-graph fits in memory and the work needs standard graph algorithms combined with Spark SQL.
+The main challenge was the iterative nature of the graph algorithms. Algorithms such as
+PageRank and strongly connected components run many supersteps, and every superstep adds
+to the RDD lineage, which Spark keeps so it can recompute lost data. Long lineages make
+recomputation expensive, so caching and checkpointing have to be planned carefully, and
+strongly connected components was by far the most expensive step of the job. Also, GraphX
+is RDD-based and in maintenance mode, while GraphFrames, which is based on DataFrames, is
+the more actively developed option. My conclusion is that GraphX is a good choice when
+the work needs standard graph algorithms combined with Spark SQL, as long as the cost of
+its iterative execution is taken into account.
 
 ## 9. Limitations
 
