@@ -1,0 +1,149 @@
+===== CitationGraph: Spark 3.5.10, master=local[*], parallelism=16 =====
+
+===== 1. Load =====
+[time] load edges: 2.2 s
+[time] load dates: 4.1 s
+[time] load + parse abstracts: 1.4 s
+[time] build graph: 1.0 s
+edge lines in file:          352807
+edges after cleaning:        352768  (self-citations and duplicates removed)
+papers (vertices):           27769
+papers with title/abstract:  27769 (100.0%)
+papers in SNAP dates file:   8326 (30.0%), same month as the arXiv id: 8070
+  -> submission year and month are taken from the arXiv id instead
+
+===== 2. Degrees =====
+mean citations per paper:    12.70 (median 4)
+most citations received:     2414
+most references made:        562
+never cited (in-degree 0):   4593 (16.5%)
+cite nothing in the set:     2714
+
+===== 3. Citation time order =====
+cite a paper of the same month: 7299 (2.07%)
+cite a LATER paper:          943 (0.27%)  <- added in revised versions
+citation age:                median 18 months, mean 2.12 years
+
+===== 4. PageRank =====
+[time] PageRank (tol 1e-4, reset 0.15): 31.4 s
+
+===== 5. Connected components =====
+[time] weakly connected components: 4.3 s
+weakly connected components: 142
+largest component:           27400 papers (98.7%)
+
+===== 6. Triangles and clustering =====
+[time] triangle count: 1.9 s
+triangles:                   1478735
+global clustering (transitivity): 0.1194
+average local clustering:    0.3283
+
+===== 7. Communities (label propagation) =====
+[time] label propagation (10 steps): 7.5 s
+communities:                 1001 (305 with a single paper)
+papers in the 10 largest:    45.5%
+modularity Q:                0.5555
+citations inside a community: 68.8%
+
+rank  community  size  median_year  intra_share  top_terms
+----  ---------  ----  -----------  -----------  -------------------------------------------------------------
+1     7170       5093  1998         0.6014       born compactifications branes compactified heterotic orbifold
+2     9905111    2488  1999         0.5617       holographic correspondence sitter extremal anti horizon
+3     10240      1137  2001         0.5908       tachyon tachyons condensation tachyonic unstable open
+4     8192       1135  2001         0.6078       radion randall sundrum worlds warped tuning
+5     9601168    679   1997         0.5226       whitham moser hyperelliptic prepotential calogero curve
+6     106048     589   2001         0.5188       noncommutativity noncommutative star commutative moyal mixing
+7     106113     421   2001         0.4572       accelerating cardy holography sitter future holographic
+8     6016       373   1998         0.7754       wilsonian cutoff polchinski average exponents flow
+9     9504145    367   1995         0.2946       toric varieties weighted hypersurfaces ginzburg mirror
+10    9304141    357   1996         0.6280       reflection bootstrap sinh laced baxter bethe
+
+#1 (5093 papers): Noncompact Symmetries in String Theory | String Theory Dynamics In Various Dimensions | Dirichlet-Branes and Ramond-Ramond Charges
+#2 (2488 papers): The Large N Limit of Superconformal Field Theories and Supergravity | Anti De Sitter Space And Holography | Gauge Theory Correlators from Non-Critical String Theory
+#3 (1137 papers): Massive Orbifold | Algebraic Structures and Differential Geometry in 2D String Theory | Closed String Field Theory: Quantum Action and the BV Master Equation
+#4 (1135 papers): An Alternative to Compactification | An exotic class of Kaluza-Klein models | Supergravity Domain Walls
+#5 (679 papers): Monopole Condensation, And Confinement In N=2 Supersymmetric Yang-Mills Theory | Monopoles, Duality and Chiral Symmetry Breaking in N=2 Supersymmetric QCD | On Classification of N=2 Supersymmetric Theories, (e-mail uncorrupted version)
+#6 (589 papers): Noncommutative Perturbative Dynamics | Magnetic fields, branes and noncommutative geometry | Perturbative quantum gauge fields on the noncommutative torus
+#7 (421 papers): The Stretched Horizon and Black Hole Complementarity | String Thermalization at a Black Hole Horizon | String Theory and the Principle of Black Hole Complementarity
+#8 (373 papers): Gradient Flows from an Approximation to the Exact Renormalization Group | Perturbative renormalization and infrared finiteness in the Wilson renormalization group: the massless scalar case | On Truncations of the Exact Renormalization Group
+#9 (367 papers): A New Supersymmetric Index | Calabi-Yau Moduli Space, Mirror Manifolds and Spacetime Topology Change in String Theory | Holomorphic Anomalies in Topological Field Theories
+#10 (357 papers): Addendum to ``Integrability of Open Spin Chains with Quantum Algebra Symmetry'' | Boundary S-Matrix and Boundary State in Two-Dimensional Integrable Quantum Field Theory | Scattering and Thermodynamics of Integrable N=2 Theories
+
+===== 8. PageRank vs. citation count =====
+Spearman rank correlation (PageRank, in-degree): 0.8675
+
+Top 20 papers by PageRank:
+pr_rank  indeg_rank  in_deg  pagerank  year  arxiv_id        title
+-------  ----------  ------  --------  ----  --------------  ------------------------------------------------------------
+1.000    101.0       219     173.1     1992  hep-th/9207016  Noncompact Symmetries in String Theory
+2.000    4.000       1299    169.1     1994  hep-th/9407087  Monopole Condensation, And Confinement In N=2 Supersymmet...
+3.000    5926        14      156.7     1992  hep-th/9201015  An Algorithm to Generate Classical Solutions for String E...
+4.000    8.000       1114    124.2     1995  hep-th/9503124  String Theory Dynamics In Various Dimensions
+5.000    6.000       1155    117.0     1995  hep-th/9510017  Dirichlet-Branes and Ramond-Ramond Charges
+6.000    68.50       257     106.2     1994  hep-th/9402044  Exact Results on the Space of Vacua of Four Dimensional S...
+7.000    1.000       2414    93.65     1997  hep-th/9711200  The Large N Limit of Superconformal Field Theories and Su...
+8.000    15.00       748     91.43     1994  hep-th/9410167  Unity of Superstring Dualities
+9.000    10.00       1006    86.82     1994  hep-th/9408099  Monopoles, Duality and Chiral Symmetry Breaking in N=2 Su...
+10.00    61.50       282     80.46     1994  hep-th/9402002  Strong-Weak Coupling Duality in Four Dimensional String T...
+11.00    174.5       167     75.12     1992  hep-th/9205068  ERRATA for "One-Loop Threshold Effects in String Unificat...
+12.00    5.000       1199    74.06     1996  hep-th/9610043  M Theory As A Matrix Model: A Conjecture
+13.00    132.5       191     69.79     1992  hep-th/9205027  Supersymmetry as a Cosmic Censor
+14.00    14.00       775     69.18     1995  hep-th/9510135  Bound States Of Strings And $p$-Branes
+15.00    87.00       229     64.75     1993  hep-th/9304154  Duality Symmetric Actions
+16.00    2.000       1775    61.95     1998  hep-th/9802150  Anti De Sitter Space And Holography
+17.00    27.00       421     61.02     1994  hep-th/9401139  Target Space Duality in String Theory
+18.00    3.000       1641    56.83     1998  hep-th/9802109  Gauge Theory Correlators from Non-Critical String Theory
+19.00    435.0       102     56.83     1992  hep-th/9207053  Electric Magnetic Duality in String Theory
+20.00    40.00       337     56.23     1995  hep-th/9504090  Massless Black Holes and Conifolds in String Theory
+
+Top 100 by PageRank that climb most compared with their citation rank:
+climb  pr_rank  indeg_rank  in_deg  pagerank  year  arxiv_id        title
+-----  -------  ----------  ------  --------  ----  --------------  ------------------------------------------------------------
+7825   58.00    7883        10      31.03     1992  hep-th/9203066  Massive Orbifold
+5923   3.000    5926        14      156.7     1992  hep-th/9201015  An Algorithm to Generate Classical Solutions for String E...
+5223   30.00    5253        16      43.52     1992  hep-th/9201019  The Coupling of Yang-Mills to Extended Objects
+5197   56.00    5253        16      31.18     1992  hep-th/9212085  The Influence of World-Sheet Boundaries on Critical Close...
+4361   69.00    4430        19      27.49     1992  hep-th/9205008  Low-Energy Dynamics of Supersymmetric Solitons
+3147   44.00    3191        26      38.28     1992  hep-th/9201054  Temperature Dependence of String Theory in the Presence o...
+2723   79.00    2802        29      25.29     1994  hep-th/9406128  Non-Abelian Strong-Weak Coupling Duality in (String-Deriv...
+2443   36.00    2479        32      41.12     1992  hep-th/9208055  Putting String/Fivebrane Duality to the Test
+2082   72.00    2154        36      26.74     1992  hep-th/9208078  Electric-Magnetic Duality and Supersymmetry in Stringy Bl...
+1907   94.00    2001        38      21.61     1994  hep-th/9407111  S-Duality and the Spectrum of Magnetic Monopoles in Heter...
+
+Top 100 by citations that fall most in PageRank:
+fall   pr_rank  indeg_rank  in_deg  pagerank  year  arxiv_id        title
+-----  -------  ----------  ------  --------  ----  --------------  ------------------------------------------------------------
+689.5  789.0    99.50       220     4.295     2001  hep-th/0106048  Noncommutative Field Theory
+566.5  642.0    75.50       242     5.071     2001  hep-th/0112044  Type IIB Green-Schwarz superstring in plane wave Ramond-R...
+496.5  542.0    45.50       328     5.755     2002  hep-th/0202021  Strings in flat space and pp waves from ${\cal N}=4$ Supe...
+495.5  575.0    79.50       233     5.551     1998  hep-th/9807080  Superconformal Field Theory on Threebranes at a Calabi-Ya...
+486.0  528.0    42.00       331     5.822     1999  hep-th/9910053  Dielectric-Branes
+464.5  559.0    94.50       223     5.667     1996  hep-th/9606139  Branes Intersecting at Angles
+463.5  525.0    61.50       282     5.840     1999  hep-th/9904207  Non-BPS States and Branes in String Theory
+420.5  496.0    75.50       242     6.109     2000  hep-th/0003160  Noncommutative Solitons
+405.5  503.0    97.50       222     6.032     1998  hep-th/9804085  AdS3 Black Holes and a Stringy Exclusion Principle
+387.5  472.0    84.50       230     6.413     1999  hep-th/9904017  Renormalization Group Flows from Holography--Supersymmetr...
+
+===== 9. By year =====
+year  papers  references_made  mean_citations  mean_pagerank
+----  ------  ---------------  --------------  -------------
+1992  1120    628              15.60           3.385
+1993  1721    4099             11.21           1.603
+1994  2083    8184             11.83           1.540
+1995  2154    15268            17.83           1.652
+1996  2463    24997            18.93           1.227
+1997  2583    34659            16.40           0.9401
+1998  2642    37498            16.35           0.8579
+1999  2719    41987            14.16           0.7233
+2000  3038    50691            12.28           0.5709
+2001  3064    54109            8.145           0.4616
+2002  3204    61816            5.966           0.4089
+2003  978     18832            0.9202          0.3176
+
+===== 10. Citation cycles (strongly connected components) =====
+[time] strongly connected components (10 iterations): 166.2 s
+strongly connected comps:    20085
+  with a citation cycle:     119 components, 7803 papers, largest 7464
+
+total time: 238.9 s
+results written to results/

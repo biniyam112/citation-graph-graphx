@@ -1,0 +1,10 @@
+step,seconds
+load edges,2.15
+load dates,4.07
+load + parse abstracts,1.36
+build graph,1.00
+"PageRank (tol 1e-4, reset 0.15)",31.41
+weakly connected components,4.33
+triangle count,1.88
+label propagation (10 steps),7.52
+strongly connected components (10 iterations),166.19
