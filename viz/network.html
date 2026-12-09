@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Citation Network Explorer</title>
+<meta name="claude:search" content="An interactive force-directed network of the most central theoretical physics papers on arXiv (hep-th, 1992 to 2002), sized by PageRank and colored by research community. Zoom, pan and drag papers, search by title, author or arXiv ID, filter by community, year and rank, and click a paper to read its abstract and see what it cites and what cites it. A citation graph explorer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a research explorer shown live in a class presentation
+   IDEA the network figure from the report, made live: a lab's graph viewer
+   PICTURE the force-directed citation network itself, filling the screen
+   COLOUR the deck's navy strip, paper ground, community blue, orange, aqua, yellow, magenta
+   TYPE Space Grotesk + Inter, as in the slides
+   LAYOUT laptop: strip, controls, network left and paper card right; phone: strip, network, card below */
+:root{color-scheme:light dark;--bg:light-dark(#f7f7f4,#0d1424);--panel:light-dark(#ffffff,#141d30);--ink:light-dark(#14213d,#eef0f4);--muted:light-dark(#4a5568,#a9b2c3);--line:light-dark(#e3e3dc,#26314a);--edge:light-dark(rgba(20,33,61,.11),rgba(200,212,235,.14));--accent:light-dark(#1b64be,#6aabf1);--strip:light-dark(#14213d,#0a1020);--hover:light-dark(#eef3fb,#1c2740)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;display:grid;grid-template-rows:auto auto auto minmax(0,1fr);overflow:hidden}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;margin:0;line-height:1.15;letter-spacing:-.01em}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.strip{background:var(--strip);color:#f4f1ea;display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:14px max(16px,2vw)}
+.strip h1{font-size:clamp(22px,2.2vw,30px);font-weight:600}
+.strip p{margin:2px 0 0;color:#bfd0e8;font-size:14px}
+.ttl{flex:1 1 340px}
+.search{position:relative;flex:0 1 380px;width:100%}
+.search input{width:100%;height:44px;border-radius:10px;border:1px solid #3a4b6e;background:#1d2b4a;color:#f4f1ea;padding:0 14px;font-size:16px}
+.search input::placeholder{color:#9fb0cc}
+#sugg{position:absolute;z-index:5;top:48px;left:0;right:0;margin:0;padding:6px;list-style:none;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.2);max-height:60vh;overflow:auto}
+#sugg li{padding:8px 10px;border-radius:8px;cursor:pointer}
+#sugg li[aria-selected=true],#sugg li:hover{background:var(--hover)}
+#sugg b{display:block;font-weight:600;font-size:14px}
+#sugg span,#sugg em{font-size:13px;color:var(--muted);font-style:normal}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:10px max(16px,2vw);background:var(--panel);border-bottom:1px solid var(--line)}
+.grp{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:none;height:38px;padding:0 12px;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+.btn{height:38px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:14px}
+.btn:hover,.chip:hover{background:var(--hover)}
+.icon{width:38px;padding:0;display:inline-grid;place-items:center}
+input[type=range]{accent-color:var(--accent);width:120px;height:28px}
+output{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600;white-space:nowrap}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;padding:8px max(16px,2vw);background:var(--panel);border-bottom:1px solid var(--line)}
+.chip{flex:none;display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:14px;white-space:nowrap}
+.chip i,.dot{width:11px;height:11px;border-radius:50%;flex:none;display:inline-block}
+.chip[aria-pressed=false]{opacity:.45;text-decoration:line-through}
+.chip small{color:var(--muted);font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 390px;min-height:0}
+.fig{position:relative;min-height:0;overflow:hidden}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.fig canvas.drag{cursor:grabbing}
+#tip{position:absolute;z-index:3;pointer-events:none;max-width:300px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.14);font-size:13px;line-height:1.4}
+#tip b{display:block;font-size:14px;margin-bottom:4px}
+#tip span{color:var(--muted);display:block}
+.hint{position:absolute;left:16px;bottom:12px;margin:0;font-size:13px;color:var(--muted);pointer-events:none}
+.zoom{position:absolute;right:14px;bottom:14px;display:grid;gap:6px}
+.zoom .btn{width:44px;height:44px;padding:0;font-size:20px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+aside{overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:22px 24px 32px}
+aside h2{font-size:24px;font-weight:600;margin:6px 0 10px;text-wrap:balance}
+aside h3{font-size:16px;font-weight:600;margin:22px 0 8px}
+aside p{margin:0 0 10px}
+.note{color:var(--muted);font-size:14px}
+.badge{display:inline-block;font-size:13px;font-weight:600;color:var(--accent);margin:0}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:14px 0 0;font-size:14px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0}
+.flag{border-left:3px solid #f47230;padding:8px 12px;background:var(--hover);border-radius:0 8px 8px 0;font-size:14px;margin-top:14px}
+.abs{font-size:14px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.abs.open{display:block}
+.link{border:0;background:none;padding:0;color:var(--accent);font-size:14px;font-weight:600}
+a{color:var(--accent)}
+ol.list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+ol.list button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;width:100%;text-align:left;border:0;background:none;padding:8px;border-radius:8px}
+ol.list button:hover,ol.list button:focus-visible{background:var(--hover)}
+.rk{grid-row:span 2;font-variant-numeric:tabular-nums;font-weight:600;color:var(--muted);font-size:13px;min-width:2.6em;padding-top:1px}
+.tt{font-size:14px;font-weight:600;line-height:1.35}
+.mt{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.key{display:grid;gap:6px;font-size:13px;color:var(--muted);margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.empty{color:var(--muted);font-size:14px}
+@media(max-width:860px){
+html,body{height:auto}
+body{display:block;overflow:auto}
+main{display:block}
+.fig{height:62svh;min-height:340px}
+aside{border-left:0;border-top:1px solid var(--line)}
+.hint{display:none}
+}
+@media(max-width:600px){.bar{gap:10px 14px}input[type=range]{width:100px}}
+</style>
+</head>
+<body>
+<header class="strip">
+  <div class="ttl">
+    <h1>The PageRank core of hep-th</h1>
+    <p id="sub">Loading the network…</p>
+  </div>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search title, author or arXiv ID  ( / )" autocomplete="off" aria-label="Search papers" aria-controls="sugg">
+    <ul id="sugg" role="listbox" hidden></ul>
+  </div>
+</header>
+<div class="bar">
+  <div class="grp"><span>Size by</span><div class="seg" role="group" aria-label="Circle size"><button id="sz-pr" aria-pressed="true">PageRank</button><button id="sz-c" aria-pressed="false">Citations</button></div></div>
+  <label class="grp" for="topn">Top <input id="topn" type="range" min="10" step="5"> <output id="topn-o"></output></label>
+  <div class="grp">
+    <button id="play" class="btn icon" aria-label="Play the years one by one" title="Play the years one by one"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path id="play-i" d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg></button>
+    <label for="y0">Years</label><input id="y0" type="range" step="1" aria-label="First year"><output id="y-o"></output><input id="y1" type="range" step="1" aria-label="Last year">
+  </div>
+  <div class="grp"><button id="fit" class="btn">Fit view</button><button id="reset" class="btn">Reset</button></div>
+</div>
+<div class="chips" id="chips" role="group" aria-label="Communities: click to show or hide"></div>
+<main>
+  <div class="fig" id="fig">
+    <canvas id="cv" aria-label="Citation network. The panel lists the same papers."></canvas>
+    <div id="tip" hidden></div>
+    <p class="hint">Scroll to zoom, drag to pan, drag a paper to pull its neighbours, click for details.</p>
+    <div class="zoom"><button id="zin" class="btn" aria-label="Zoom in">+</button><button id="zout" class="btn" aria-label="Zoom out">−</button></div>
+  </div>
+  <aside id="panel" aria-live="polite"></aside>
+</main>
+<script src="network_data.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const fmt = v => v.toLocaleString('en-US');
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const start = D => {
+  const cv = $('cv'), ctx = cv.getContext('2d'), fig = $('fig'), tip = $('tip'), panel = $('panel'), q = $('q'), sugg = $('sugg');
+  const N = D.nodes.map((d, i) => ({...d, i, vx: 0, vy: 0, fx: null, fy: null, rad: 4, al: 0, vis: true, out: [], inn: []}));
+  const L = D.edges.map(([s, t]) => ({s: N[s], t: N[t]}));
+  for (const l of L) { l.s.out.push(l.t); l.t.inn.push(l.s); }
+  for (const l of L) { const a = l.s.out.length + l.s.inn.length, b = l.t.out.length + l.t.inn.length; l.k = 1 / Math.min(a, b); l.b = a / (a + b); }
+  const byPr = [...N].sort((a, b) => a.r - b.r);
+  byPr.forEach((n, k) => { n.o = k; n.al = reduce ? 1 : -k * 0.004; });
+  const drawOrder = [...byPr].reverse();
+  for (const n of N) {
+    n.key = (n.t + ' ' + n.au + ' ' + n.a + ' ' + n.id).toLowerCase();
+    n.short = n.t.length > 42 ? n.t.slice(0, 40).trimEnd() + '…' : n.t;
+    const s = String(n.id).padStart(7, '0');
+    n.when = MONTHS[+s.slice(2, 4) - 1] + ' ' + n.yr;
+  }
+  const C = D.comms;
+  const years = N.map(n => n.yr), yMin = Math.min(...years), yMax = Math.max(...years);
+  const prMax = Math.max(...N.map(n => n.pr)), cMax = Math.max(...N.map(n => n.c));
+  const st = {size: 'pr', topN: N.length, y0: yMin, y1: yMax, hidden: new Set(), hover: null, sel: null, chip: null, match: null};
+  const view = {k: 1, x: 0, y: 0}, goal = {k: 1, x: 0, y: 0};
+  let W = 0, H = 0, dpr = 1, alpha = 1, alphaTarget = 0, raf = 0, fitted = false;
+  const col = {};
+
+  // colours: CSS variables resolved through hidden probes, so the canvas follows the theme
+  const probes = {};
+  for (const v of ['bg', 'ink', 'muted', 'edge', 'accent', 'panel']) { const s = el('span'); s.style.cssText = `position:absolute;visibility:hidden;color:var(--${v})`; document.body.append(s); probes[v] = s; }
+  const readColors = () => {
+    for (const k in probes) col[k] = getComputedStyle(probes[k]).color;
+    const m = (col.bg.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+    col.dark = m[0] * .3 + m[1] * .59 + m[2] * .11 < 128;
+    kick();
+  };
+  const ncol = n => n.g < 0 ? D.other[col.dark ? 1 : 0] : C[n.g].color[col.dark ? 1 : 0];
+
+  const shown = n => n.o < st.topN && n.yr >= st.y0 && n.yr <= st.y1 && !st.hidden.has(n.g);
+  const targetRad = n => 3 + 21 * Math.sqrt(st.size === 'pr' ? n.pr / prMax : n.c / cMax);
+
+  // force simulation: springs on citations, repulsion between papers, a weak pull to the centre
+  const tick = () => {
+    alpha += (alphaTarget - alpha) * 0.0228;
+    const vis = N.filter(n => n.vis);
+    for (const l of L) {
+      const s = l.s, t = l.t;
+      if (!s.vis || !t.vis) continue;
+      let dx = t.x + t.vx - s.x - s.vx, dy = t.y + t.vy - s.y - s.vy;
+      const d = Math.hypot(dx, dy) || 1e-3, f = (d - 26 - s.rad - t.rad) / d * alpha * l.k;
+      dx *= f; dy *= f;
+      t.vx -= dx * l.b; t.vy -= dy * l.b; s.vx += dx * (1 - l.b); s.vy += dy * (1 - l.b);
+    }
+    for (let i = 0; i < vis.length; i++) {
+      const a = vis[i];
+      for (let j = i + 1; j < vis.length; j++) {
+        const b = vis[j];
+        let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+        if (d2 < 1) { dx = Math.random() - .5; dy = Math.random() - .5; d2 = 1; }
+        const f = 70 * alpha / d2;
+        a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
+        const rr = a.rad + b.rad + 3;
+        if (d2 < rr * rr) { const d = Math.sqrt(d2), p = (rr - d) / d * 0.35; a.vx -= dx * p; a.vy -= dy * p; b.vx += dx * p; b.vy += dy * p; }
+      }
+    }
+    for (const n of vis) {
+      if (n.fx != null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; continue; }
+      n.vx -= n.x * 0.025 * alpha; n.vy -= n.y * 0.025 * alpha;
+      n.vx *= 0.6; n.vy *= 0.6; n.x += n.vx; n.y += n.vy;
+    }
+  };
+
+  const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
+  const loop = () => {
+    raf = 0;
+    let busy = false;
+    if (alpha > 0.003 || alphaTarget > 0) { tick(); busy = true; }
+    for (const k of ['k', 'x', 'y']) {
+      const d = goal[k] - view[k];
+      if (Math.abs(d) > (k === 'k' ? 1e-4 : 0.05)) { view[k] += d * (reduce ? 1 : 0.2); busy = true; } else view[k] = goal[k];
+    }
+    for (const n of N) {
+      const ta = n.vis ? 1 : 0;
+      if (n.al !== ta) { n.al = reduce ? ta : n.al + Math.sign(ta - n.al) * Math.min(Math.abs(ta - n.al), 0.07); busy = true; }
+      const tr = targetRad(n);
+      if (Math.abs(tr - n.rad) > 0.05) { n.rad += (tr - n.rad) * (reduce ? 1 : 0.18); busy = true; } else n.rad = tr;
+    }
+    draw();
+    if (busy) kick();
+  };
+
+  const draw = () => {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = col.bg; ctx.fillRect(0, 0, W, H);
+    const f = st.sel || st.hover;
+    const nb = f ? new Set([f, ...f.out, ...f.inn]) : null;
+    const lit = n => (!nb || nb.has(n)) && (st.chip === null || n.g === st.chip) && (!st.match || st.match.has(n));
+    const dim = nb || st.chip !== null || st.match;
+    const k = view.k, px = 1 / k;
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * view.x, dpr * view.y);
+    ctx.lineWidth = px; ctx.strokeStyle = col.edge; ctx.globalAlpha = dim ? 0.4 : 1;
+    ctx.beginPath();
+    for (const l of L) { if (Math.min(l.s.al, l.t.al) < 0.35) continue; ctx.moveTo(l.s.x, l.s.y); ctx.lineTo(l.t.x, l.t.y); }
+    ctx.stroke();
+    if (f) {
+      ctx.globalAlpha = 1; ctx.strokeStyle = col.ink; ctx.fillStyle = col.ink; ctx.lineWidth = 1.4 * px;
+      const arrow = (s, t) => {
+        if (s.al < 0.35 || t.al < 0.35) return;
+        const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+        const ex = t.x - ux * (t.rad + 2 * px), ey = t.y - uy * (t.rad + 2 * px), a = 8 * px, w = 3.5 * px;
+        ctx.beginPath(); ctx.moveTo(s.x + ux * s.rad, s.y + uy * s.rad); ctx.lineTo(ex - ux * a * .6, ey - uy * a * .6); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - ux * a - uy * w, ey - uy * a + ux * w); ctx.lineTo(ex - ux * a + uy * w, ey - uy * a - ux * w); ctx.fill();
+      };
+      for (const t of f.out) arrow(f, t);
+      for (const s of f.inn) arrow(s, f);
+    }
+    for (const n of drawOrder) {
+      const a = Math.max(0, n.al);
+      if (a < 0.01) continue;
+      ctx.globalAlpha = a * (lit(n) ? 1 : 0.13);
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.rad, 0, 6.2832);
+      ctx.fillStyle = ncol(n); ctx.fill();
+      ctx.lineWidth = 1.2 * px; ctx.strokeStyle = col.bg; ctx.stroke();
+      if (st.match && st.match.has(n)) { ctx.lineWidth = 2 * px; ctx.strokeStyle = col.accent; ctx.beginPath(); ctx.arc(n.x, n.y, n.rad + 3 * px, 0, 6.2832); ctx.stroke(); }
+    }
+    ctx.globalAlpha = 1;
+    for (const [n, w] of [[st.hover, 1.5], [st.sel, 2.5]]) {
+      if (!n || n.al < 0.3) continue;
+      ctx.lineWidth = w * px; ctx.strokeStyle = col.ink;
+      ctx.beginPath(); ctx.arc(n.x, n.y, n.rad + 3.5 * px, 0, 6.2832); ctx.stroke();
+    }
+    // labels in screen space: the focus and its neighbours, else whatever is big enough on screen
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const boxes = [], pick = [];
+    if (st.sel) pick.push(st.sel);
+    if (st.hover && st.hover !== st.sel) pick.push(st.hover);
+    if (nb) for (const n of byPr) if (nb.has(n)) pick.push(n);
+    for (const n of byPr) if (n.rad * k >= 12 || (st.match && st.match.size <= 12 && st.match.has(n))) pick.push(n);
+    ctx.font = '600 13px Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const done = new Set();
+    for (const n of pick) {
+      if (done.has(n) || n.al < 0.6 || !lit(n) || boxes.length > 45) continue;
+      done.add(n);
+      const sx = view.x + n.x * k, sy = view.y + n.y * k, sr = n.rad * k;
+      const w = ctx.measureText(n.short).width, x = sx + sr + 5, b = [x - 2, sy - 9, x + w + 2, sy + 9];
+      if (x > W || sy < 0 || sy > H) continue;
+      if (n !== st.sel && n !== st.hover && boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
+      boxes.push(b);
+      ctx.strokeStyle = col.bg; ctx.lineWidth = 4; ctx.strokeText(n.short, x, sy);
+      ctx.fillStyle = col.ink; ctx.fillText(n.short, x, sy);
+    }
+    ctx.textAlign = 'center';
+    for (const n of byPr.slice(0, 10)) {
+      const sr = n.rad * k;
+      if (sr < 8 || n.al < 0.6) continue;
+      ctx.globalAlpha = lit(n) ? 1 : 0.3;
+      ctx.font = `600 ${Math.min(14, Math.round(sr))}px Inter, system-ui, sans-serif`; ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(n.r), view.x + n.x * k, view.y + n.y * k + 0.5);
+    }
+    ctx.textAlign = 'start'; ctx.globalAlpha = 1;
+  };
+
+  // view helpers
+  const clampK = v => Math.max(0.15, Math.min(8, v));
+  const zoomAt = (mx, my, factor) => { const nk = clampK(goal.k * factor); goal.x = mx - (mx - goal.x) * nk / goal.k; goal.y = my - (my - goal.y) * nk / goal.k; goal.k = nk; kick(); };
+  const fit = instant => {
+    const vis = N.filter(n => n.vis);
+    if (!vis.length || !W) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of vis) { x0 = Math.min(x0, n.x - n.rad); y0 = Math.min(y0, n.y - n.rad); x1 = Math.max(x1, n.x + n.rad); y1 = Math.max(y1, n.y + n.rad); }
+    const k = clampK(Math.min(3, Math.min((W - 60) / (x1 - x0 || 1), (H - 70) / (y1 - y0 || 1))));
+    goal.k = k; goal.x = W / 2 - (x0 + x1) / 2 * k; goal.y = H / 2 - (y0 + y1) / 2 * k;
+    if (instant) Object.assign(view, goal);
+    kick();
+  };
+  const flyTo = n => { const k = Math.max(goal.k, 1.4); goal.k = k; goal.x = W / 2 - n.x * k; goal.y = H / 2 - n.y * k; kick(); };
+  const hit = (sx, sy) => {
+    const x = (sx - view.x) / view.k, y = (sy - view.y) / view.k, slop = 4 / view.k;
+    let best = null, bd = Infinity;
+    for (const n of N) {
+      if (n.al < 0.5) continue;
+      const d = Math.hypot(n.x - x, n.y - y);
+      if (d <= n.rad + slop && d - n.rad < bd) { best = n; bd = d - n.rad; }
+    }
+    return best;
+  };
+
+  const resize = () => {
+    const r = fig.getBoundingClientRect();
+    W = r.width; H = r.height; dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    if (!fitted && W > 0) { fitted = true; fit(true); }
+    kick();
+  };
+  const sizeWatch = new ResizeObserver(resize);
+  sizeWatch.observe(fig);
+
+  // tooltip
+  const showTip = (n, sx, sy) => {
+    if (!n) { tip.hidden = true; return; }
+    tip.replaceChildren(el('b', '', n.t), el('span', '', `${n.a}, ${n.when}`), el('span', '', `${fmt(n.c)} citations · PageRank #${n.r}`));
+    tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.min(sx + 16, W - w - 8) + 'px';
+    tip.style.top = (sy + 16 + h > H ? sy - h - 12 : sy + 16) + 'px';
+  };
+
+  // pointer: drag a paper, pan the background, pinch or scroll to zoom
+  const pts = new Map();
+  let drag = null, pinch = null;
+  const pos = e => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top}; };
+  const release = () => { if (drag && drag.node) { drag.node.fx = drag.node.fy = null; alphaTarget = 0; } };
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId);
+    const p = pos(e); pts.set(e.pointerId, p);
+    if (pts.size === 2) {
+      release(); drag = null;
+      const [a, b] = [...pts.values()];
+      pinch = {d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: goal.k, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, gx: goal.x, gy: goal.y};
+      return;
+    }
+    const n = hit(p.x, p.y);
+    drag = {node: n, sx: p.x, sy: p.y, gx: goal.x, gy: goal.y, moved: false};
+    if (n) { n.fx = n.x; n.fy = n.y; }
+    cv.classList.add('drag'); showTip(null);
+  });
+  cv.addEventListener('pointermove', e => {
+    const p = pos(e);
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, p);
+    if (pinch && pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      const nk = clampK(pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      goal.k = nk; goal.x = cx - (pinch.cx - pinch.gx) * nk / pinch.k; goal.y = cy - (pinch.cy - pinch.gy) * nk / pinch.k;
+      Object.assign(view, goal); kick(); return;
+    }
+    if (drag) {
+      const dx = p.x - drag.sx, dy = p.y - drag.sy;
+      if (!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
+      if (!drag.moved) return;
+      if (drag.node) { drag.node.fx = (p.x - view.x) / view.k; drag.node.fy = (p.y - view.y) / view.k; alphaTarget = 0.25; alpha = Math.max(alpha, 0.25); }
+      else { goal.x = drag.gx + dx; goal.y = drag.gy + dy; view.x = goal.x; view.y = goal.y; }
+      kick(); return;
+    }
+    const n = hit(p.x, p.y);
+    if (n !== st.hover) { st.hover = n; cv.style.cursor = n ? 'pointer' : ''; kick(); }
+    showTip(n, p.x, p.y);
+  });
+  const up = e => {
+    pts.delete(e.pointerId);
+    cv.classList.remove('drag');
+    if (pinch) { if (pts.size < 2) pinch = null; return; }
+    if (!drag) return;
+    release();
+    if (!drag.moved) select(drag.node, false);
+    drag = null;
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('pointerleave', () => { if (!drag) { st.hover = null; showTip(null); kick(); } });
+  cv.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016))); }, {passive: false});
+  cv.addEventListener('dblclick', e => { const p = pos(e); const n = hit(p.x, p.y); if (n) { select(n, false); goal.k = clampK(goal.k * 1.8); flyTo(n); } else zoomAt(p.x, p.y, 1.8); });
+  $('zin').onclick = () => zoomAt(W / 2, H / 2, 1.5);
+  $('zout').onclick = () => zoomAt(W / 2, H / 2, 1 / 1.5);
+  $('fit').onclick = () => fit(false);
+
+  // filters
+  const refresh = () => {
+    for (const n of N) n.vis = shown(n);
+    alpha = Math.max(alpha, 0.2);
+    const vis = N.filter(n => n.vis).length, cites = L.filter(l => l.s.vis && l.t.vis).length;
+    $('sub').textContent = `${fmt(vis)} of the ${fmt(N.length)} most central papers (by GraphX PageRank, of ${fmt(D.papers)}) and the ${fmt(cites)} citations between them.`;
+    $('topn-o').textContent = st.topN >= N.length ? 'all' : String(st.topN);
+    $('y-o').textContent = st.y0 === st.y1 ? String(st.y0) : `${st.y0}–${st.y1}`;
+    for (const b of document.querySelectorAll('.chip')) b.setAttribute('aria-pressed', String(!st.hidden.has(+b.dataset.g)));
+    if (st.sel && !st.sel.vis) st.sel = null;
+    renderPanel(); kick();
+  };
+  const reveal = n => {
+    if (n.vis) return;
+    st.hidden.delete(n.g); st.topN = Math.max(st.topN, Math.ceil((n.o + 1) / 5) * 5); st.y0 = Math.min(st.y0, n.yr); st.y1 = Math.max(st.y1, n.yr);
+    syncInputs(); refresh();
+  };
+  const topn = $('topn'), y0 = $('y0'), y1 = $('y1');
+  topn.max = N.length; for (const r of [y0, y1]) { r.min = yMin; r.max = yMax; }
+  const syncInputs = () => { topn.value = st.topN; y0.value = st.y0; y1.value = st.y1; };
+  topn.oninput = () => { st.topN = +topn.value; refresh(); };
+  y0.oninput = () => { st.y0 = Math.min(+y0.value, st.y1); y0.value = st.y0; refresh(); };
+  y1.oninput = () => { st.y1 = Math.max(+y1.value, st.y0); y1.value = st.y1; refresh(); };
+  const setSize = s => { st.size = s; $('sz-pr').setAttribute('aria-pressed', String(s === 'pr')); $('sz-c').setAttribute('aria-pressed', String(s === 'c')); alpha = Math.max(alpha, 0.15); renderPanel(); kick(); };
+  $('sz-pr').onclick = () => setSize('pr');
+  $('sz-c').onclick = () => setSize('c');
+  let timer = null;
+  const stopPlay = () => { clearInterval(timer); timer = null; $('play-i').setAttribute('d', 'M3 1.5v11l9-5.5z'); $('play').setAttribute('aria-label', 'Play the years one by one'); };
+  $('play').onclick = () => {
+    if (timer) return stopPlay();
+    st.y0 = yMin; st.y1 = yMin; syncInputs(); refresh();
+    $('play-i').setAttribute('d', 'M3 1.5h3v11H3zM8 1.5h3v11H8z'); $('play').setAttribute('aria-label', 'Pause');
+    timer = setInterval(() => { if (st.y1 >= yMax) return stopPlay(); st.y1++; syncInputs(); refresh(); }, 900);
+  };
+  $('reset').onclick = () => {
+    stopPlay(); Object.assign(st, {size: 'pr', topN: N.length, y0: yMin, y1: yMax, sel: null, match: null, chip: null}); st.hidden.clear();
+    q.value = ''; sugg.hidden = true; setSize('pr'); syncInputs(); refresh(); fit(false); setHash(null);
+  };
+
+  // community chips
+  const chipCount = g => N.filter(n => n.g === g).length;
+  const chips = $('chips');
+  for (const [g, name, words, color] of [...C.map((c, g) => [g, c.name, c.words, c.color]), [-1, 'Other communities', 'smaller communities', D.other]]) {
+    const b = el('button', 'chip'); b.dataset.g = g; b.setAttribute('aria-pressed', 'true'); b.title = words ? `Top words: ${words}` : '';
+    const dot = el('i'); dot.style.background = color[0];
+    b.append(dot, el('span', '', name), el('small', '', String(chipCount(g))));
+    b.onclick = () => { st.hidden.has(g) ? st.hidden.delete(g) : st.hidden.add(g); refresh(); };
+    b.onmouseenter = () => { if (!st.hidden.has(g)) { st.chip = g; kick(); } };
+    b.onmouseleave = () => { st.chip = null; kick(); };
+    chips.append(b);
+  }
+  const commName = n => n.g < 0 ? 'A smaller community' : C[n.g].name;
+  const commColor = n => n.g < 0 ? D.other[0] : C[n.g].color[0];
+
+  // side panel
+  const paperList = (list, limit) => {
+    const ol = el('ol', 'list');
+    for (const n of list.slice(0, limit)) {
+      const b = el('button'); b.type = 'button';
+      const mt = el('span', 'mt'); const d = el('i', 'dot'); d.style.background = commColor(n);
+      mt.append(d, document.createTextNode(`${n.yr} · ${fmt(n.c)} citations`));
+      b.append(el('span', 'rk', `#${n.r}`), el('span', 'tt', n.t), mt);
+      b.onclick = () => select(n, true);
+      b.onmouseenter = () => { st.hover = n; kick(); };
+      b.onmouseleave = () => { st.hover = null; kick(); };
+      const li = el('li'); li.append(b); ol.append(li);
+    }
+    return ol;
+  };
+  const listSection = (title, list) => {
+    const frag = document.createDocumentFragment();
+    frag.append(el('h3', '', `${title} (${list.length} in view)`));
+    if (!list.length) { frag.append(el('p', 'empty', 'None among the papers shown.')); return frag; }
+    const box = el('div'); box.append(paperList(list, 8)); frag.append(box);
+    if (list.length > 8) {
+      const more = el('button', 'link', `Show all ${list.length}`);
+      more.onclick = () => { box.replaceChildren(paperList(list, list.length)); more.remove(); };
+      frag.append(more);
+    }
+    return frag;
+  };
+  const renderPanel = () => {
+    const n = st.sel;
+    panel.replaceChildren();
+    if (!n) {
+      const vis = byPr.filter(m => m.vis);
+      panel.append(el('h2', '', st.size === 'pr' ? 'Most central papers' : 'Most cited papers'),
+        el('p', 'note', `Ranked by ${st.size === 'pr' ? 'GraphX PageRank' : 'citations in the full data set'}. Click a paper here or in the network for its abstract and its citations.`));
+      const list = st.size === 'pr' ? vis : [...vis].sort((a, b) => b.c - a.c);
+      panel.append(list.length ? paperList(list, 15) : el('p', 'empty', 'No papers match these filters. Try Reset.'));
+      const key = el('div', 'key');
+      key.append(el('span', '', 'Circle size: PageRank, or citations received.'), el('span', '', 'Colour: research community, found by label propagation on citations alone.'),
+        el('span', '', 'Arrows (when a paper is picked) point from the citing paper to the cited one.'), el('span', '', 'Numbers 1 to 10 mark the top papers by PageRank.'));
+      panel.append(key);
+      return;
+    }
+    const back = el('button', 'link', '← All papers'); back.onclick = () => select(null, false);
+    const meta = el('p', 'badge', `PageRank #${n.r} · #${fmt(n.cr)} by citations`);
+    panel.append(back, el('div'), meta, el('h2', '', n.t));
+    if (n.au) panel.append(el('p', 'note', n.au));
+    const dl = el('dl', 'facts');
+    const add = (k, v) => { dl.append(el('dt', '', k)); const dd = el('dd'); typeof v === 'string' ? dd.textContent = v : dd.append(v); dl.append(dd); };
+    add('Submitted', n.when);
+    add('Citations', `${fmt(n.c)} from the ${fmt(D.papers)} papers`);
+    const cm = el('span', 'mt'); const d = el('i', 'dot'); d.style.background = commColor(n); cm.append(d, document.createTextNode(commName(n))); cm.style.color = 'inherit'; add('Community', cm);
+    if (n.jr) add('Published', n.jr);
+    const a = el('a', '', `arxiv.org/abs/${n.a}`); a.href = `https://arxiv.org/abs/${n.a}`; a.target = '_blank'; a.rel = 'noopener'; add('arXiv', a);
+    panel.append(dl);
+    if (n.yr === yMin && n.r <= 40 && n.cr > n.r * 5)
+      panel.append(el('p', 'flag', `Ranks far higher by PageRank than by citations. The data starts in ${yMin}, so these papers cite almost nothing inside it and PageRank pools on them: the boundary effect.`));
+    if (n.ab) {
+      panel.append(el('h3', '', 'Abstract'));
+      const ab = el('p', 'abs', n.ab); panel.append(ab);
+      if (n.ab.length > 420) { const m = el('button', 'link', 'Read more'); m.onclick = () => { ab.classList.toggle('open'); m.textContent = ab.classList.contains('open') ? 'Show less' : 'Read more'; }; panel.append(m); }
+    }
+    const inView = list => list.filter(m => m.vis).sort((x, y) => x.r - y.r);
+    panel.append(listSection('Cites', inView(n.out)), listSection('Cited by', inView(n.inn)));
+    panel.scrollTop = 0;
+  };
+
+  let hashBusy = false;
+  const setHash = n => { try { hashBusy = true; history.replaceState(null, '', n ? `#p${n.id}` : location.pathname + location.search); } catch (e) { /* the frame may refuse */ } hashBusy = false; };
+  const select = (n, fly) => {
+    if (n) reveal(n);
+    st.sel = n; renderPanel(); setHash(n);
+    if (n && fly) flyTo(n);
+    kick();
+  };
+  const fromHash = () => { if (hashBusy) return; const m = location.hash.match(/^#p(\d+)$/); const n = m && N.find(x => x.id === +m[1]); if (n) select(n, true); };
+  addEventListener('hashchange', fromHash);
+
+  // search
+  let hits = [], active = -1;
+  const renderSugg = () => {
+    sugg.replaceChildren();
+    hits.slice(0, 8).forEach((n, i) => {
+      const li = el('li'); li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === active));
+      li.append(el('b', '', n.t), el('span', '', `${n.a} · ${n.yr} · PageRank #${n.r}`));
+      li.onmousedown = e => e.preventDefault();
+      li.onclick = () => choose(n);
+      sugg.append(li);
+    });
+    if (!hits.length && q.value.trim()) sugg.append(el('li', '', 'No paper among these matches.'));
+    sugg.hidden = !q.value.trim();
+  };
+  const choose = n => { sugg.hidden = true; q.value = ''; hits = []; st.match = null; q.blur(); select(n, true); };
+  q.addEventListener('input', () => {
+    const words = q.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    hits = words.length ? byPr.filter(n => words.every(w => n.key.includes(w))) : [];
+    st.match = words.length ? new Set(hits) : null; active = hits.length ? 0 : -1;
+    renderSugg(); kick();
+  });
+  q.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (hits.length) { active = (active + (e.key === 'ArrowDown' ? 1 : -1) + Math.min(8, hits.length)) % Math.min(8, hits.length); renderSugg(); } }
+    else if (e.key === 'Enter' && hits[active]) choose(hits[active]);
+    else if (e.key === 'Escape') { q.value = ''; hits = []; st.match = null; sugg.hidden = true; kick(); }
+  });
+  q.addEventListener('blur', () => setTimeout(() => { sugg.hidden = true; }, 150));
+  q.addEventListener('focus', () => { if (q.value.trim()) renderSugg(); });
+  addEventListener('keydown', e => {
+    if (e.target.closest('input,textarea')) return;
+    if (e.key === '/') { e.preventDefault(); q.focus(); }
+    else if (e.key === 'Escape') { select(null, false); st.match = null; q.value = ''; kick(); }
+    else if (e.key === 'f') fit(false);
+    else if (e.key === '+' || e.key === '=') zoomAt(W / 2, H / 2, 1.4);
+    else if (e.key === '-') zoomAt(W / 2, H / 2, 1 / 1.4);
+  });
+
+  // theme changes repaint the canvas
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
+  const themeWatch = new MutationObserver(readColors);
+  themeWatch.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'class', 'style']});
+
+  // settle the layout before the first paint, then let it breathe in
+  syncInputs();
+  for (const n of N) { n.vis = shown(n); n.rad = targetRad(n); }
+  for (let i = 0; i < 160; i++) tick();
+  alpha = reduce ? 0 : 0.12;
+  readColors(); refresh(); fromHash();
+  if (document.fonts) document.fonts.ready.then(kick);
+};
+
+if (window.NETWORK) start(window.NETWORK);
+else $('sub').textContent = 'The data file network_data.js did not load. Run python viz/make_figures.py to create it next to this page.';
+}
+</script>
+</body>
+</html>
