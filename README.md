@@ -253,6 +253,7 @@ The table below summarizes the results of the run.
 | | |
 |---|---|
 | Papers (after cleaning) | 27,769 |
+| Citations (after cleaning) | 352,768 |
 | Mean citations per paper | 12.7 (median 4); 16.5% of papers are never cited |
 | Most-cited paper | Maldacena, *The Large N Limit of Superconformal Field Theories and Supergravity* (2,414 citations) |
 | Largest weakly connected component | 27,400 papers (98.7%) |
