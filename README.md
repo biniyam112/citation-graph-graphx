@@ -218,10 +218,39 @@ cycles, since in a citation graph that only points back in time, every strongly
 connected component would be a single paper. Triangle counting gives the clustering of
 the graph, and label propagation (10 steps) groups the papers into communities.
 
-### 5.6 Analysis with Spark SQL
+### 5.6 One table per paper
 
-Once the algorithm results are DataFrames, they are joined into one table with a row per
-paper. The rest of the analysis is done with Spark SQL.
+Each GraphX algorithm returns a new graph whose vertices hold its result, such as a
+PageRank score or a community label. The vertices of each result are turned into a
+DataFrame keyed by the paper ID, and these DataFrames are joined on that ID with the
+degrees, the year taken from the arXiv ID and the title from the abstracts. The ranks
+used for the Spearman correlation (section 5.7) are added at the end.
+
+```scala
+val all = deg.join(pr, "id").join(wcc, "id").join(lpa, "id").join(tri, "id")
+  .join(months.select("id", "year", "month"), "id")
+  .join(papers.select("id", "title"), Seq("id"), "left")
+  .withColumn("arxiv_id", format_string("hep-th/%07d", $"id"))
+  .transform(avgRank("pagerank", "pr_rank"))
+  .transform(avgRank("in_deg", "indeg_rank"))
+```
+
+The result is saved as `results/papers.csv`, with 27,769 rows sorted by PageRank. Its
+first rows are shown below (only some of the 12 columns are shown, and long titles are
+shortened).
+
+| pr_rank | arxiv_id | year | in_deg | pagerank | community | title |
+|---|---|---|---|---|---|---|
+| 1 | hep‑th/9207016 | 1992 | 219 | 173.1 | 7170 | Noncompact Symmetries in String Theory |
+| 2 | hep‑th/9407087 | 1994 | 1299 | 169.1 | 9601168 | Monopole Condensation, And Confinement In N=2… |
+| 3 | hep‑th/9201015 | 1992 | 14 | 156.7 | 9202092 | An Algorithm to Generate Classical Solutions… |
+| 4 | hep‑th/9503124 | 1995 | 1114 | 124.2 | 7170 | String Theory Dynamics In Various Dimensions |
+| 5 | hep‑th/9510017 | 1995 | 1155 | 117.0 | 7170 | Dirichlet-Branes and Ramond-Ramond Charges |
+| 6 | hep‑th/9402044 | 1994 | 257 | 106.2 | 9503121 | Exact Results on the Space of Vacua of Four D… |
+
+### 5.7 Analysis with Spark SQL
+
+The rest of the analysis is done with Spark SQL on this table.
 
 To compare PageRank with citation counts, the Spearman rank correlation is used. Spearman
 needs tied values to share their average rank, which matters here because thousands of
