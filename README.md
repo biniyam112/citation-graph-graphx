@@ -74,7 +74,7 @@ well it agrees with the IDs.
 - For the figures only: Python 3.11 with the packages in `viz/requirements.txt`
 - About 4 GB of free memory and 2 GB of free disk space
 
-The run reported here used a Windows 11 laptop with 16 cores, with Spark in local mode.
+The run reported here used a laptop with 16 cores, with Spark in local mode.
 
 ### Steps
 
@@ -101,22 +101,15 @@ python viz/make_figures.py
 `sbt run` starts Spark in local mode on all the CPU cores. To run on a cluster, the jar
 can be built with `sbt package` and submitted with
 `spark-submit --class CitationGraph target/scala-2.13/citation-graph_2.13-0.1.jar <dataDir> <outDir>`.
-`run-local.sh` is another way to start the job: it runs `java` directly on the classpath
-that sbt resolved, which avoids sbt copying the Spark jars (about 250 MB) on every run.
 
 ### Output
 
 | File | Contents |
 |---|---|
-| `results/summary.txt` | Everything the job prints: statistics and tables. A new run can be compared with this file. |
-| `results/papers.csv` | One row per paper: degrees, PageRank, ranks, component, community, triangles and title |
-| `results/communities.csv` | The 10 largest communities: size, median year, share of internal citations, top words and top papers |
-| `results/community_edges.csv` | Citations between those communities |
-| `results/degree_dist.csv`, `components.csv`, `citation_age.csv`, `by_year.csv` | The distributions behind the figures |
-| `results/viz_edges.csv` | Citations among the 300 papers with the highest PageRank |
-| `results/timings.csv` | The time each step took |
-| `figures/fig1` to `fig5` | The PNG figures in this report |
-| `figures/network.html` and `network_data.js` | The interactive explorer. It opens in any browser and works offline. |
+| `results/summary.txt` | Everything the job prints: statistics and tables |
+| `results/papers.csv` | One row per paper: degrees, PageRank, component, community and title |
+| `results/*.csv` (others) | Communities, distributions and step timings behind the figures |
+| `figures/` | The PNG figures in this report and the interactive explorer (`network.html`) |
 
 ## 5. Implementation
 
@@ -128,7 +121,8 @@ by step.
 
 The project is a standard sbt project. The build file sets the Scala version and adds
 Spark SQL and Spark GraphX as dependencies. The job runs in its own JVM (`fork := true`)
-so that it can be given its own memory settings.
+with a 3 GB heap and a larger thread stack, which the strongly connected components
+algorithm needs.
 
 ```scala
 scalaVersion := "2.13.10"
@@ -140,28 +134,19 @@ fork := true
 javaOptions ++= Seq("-Xmx3g", "-Xss32m")
 ```
 
-Two of the settings came from problems I ran into. `-Xss32m` gives the driver a larger
-thread stack, which the strongly connected components algorithm needs (section 8). The
-build file also has a few `--add-opens` flags, which Spark 3.5 needs to run on Java 17.
-
 ### 5.2 Starting Spark
 
-The `main` method creates the `SparkSession`. When the job is started from sbt, no master
-is given, so it falls back to local mode on all cores. When it is started with
-`spark-submit`, the master given on the command line is used instead.
+The `main` method creates the `SparkSession`. When the job is started from sbt, it runs
+in local mode on all cores, and when it is started with `spark-submit`, the master given
+on the command line is used instead. The number of shuffle partitions is lowered from the
+default of 200 to 16, because the data is small.
 
 ```scala
 val conf = new SparkConf()
 if (!conf.contains("spark.master")) conf.setMaster("local[*]")
 conf.setIfMissing("spark.sql.shuffle.partitions", "16")
-conf.setIfMissing("spark.scheduler.listenerbus.eventqueue.capacity", "100000")
 val spark = SparkSession.builder().appName("CitationGraph").config(conf).getOrCreate()
 ```
-
-The number of shuffle partitions is lowered from the default of 200 to 16, because the
-data is small and 200 partitions would be mostly empty. The event queue of the Spark UI is
-also made larger, since GraphX starts thousands of small jobs and the default queue
-overflowed.
 
 ### 5.3 Loading the data with RDDs
 
@@ -180,12 +165,10 @@ def loadEdges(sc: SparkContext, path: String, parts: Int): RDD[Edge[Int]] =
     .map { case (src, dst) => Edge(src, dst, 1) }
 ```
 
-The abstracts were harder to load. They come as 29,555 small files inside a `.tar.gz`
-archive. Extracting them and reading the folder would make Spark list it through Hadoop,
-which on Windows needs native binaries (`winutils.exe`). Also, many small files are slow
-to read in Spark. To avoid both problems, the archive is
-read as a single binary file with `sc.binaryFiles`, and a small tar reader written in
-Scala unpacks it inside the task. Each `.abs` file is then parsed into a `Paper` case class.
+The abstracts come as 29,555 small files inside a `.tar.gz` archive. Many small files
+are slow to read in Spark, so the archive is read as a single binary file with
+`sc.binaryFiles`, and a small tar reader written in Scala unpacks it inside the task. Each
+`.abs` file is then parsed into a `Paper` case class.
 
 ```scala
 sc.binaryFiles(path)
@@ -234,29 +217,11 @@ cycles, since in a citation graph that only points back in time, every strongly
 connected component would be a single paper. Triangle counting gives the clustering of
 the graph, and label propagation (10 steps) groups the papers into communities.
 
-### 5.6 Keeping the iterative algorithms stable
+The `vertexResult` helper keeps only the final vertex values of each algorithm and cuts
+the long RDD lineage that the iterations build, using `localCheckpoint()`. Without it,
+Spark recomputed whole algorithms when cached data was evicted from memory.
 
-The `vertexResult` helper in the code above was added after the first runs failed. GraphX
-algorithms are iterative, and every iteration adds to the RDD lineage, which is the
-record Spark keeps to recompute data. When memory ran low, Spark removed the cached
-results and silently recomputed whole algorithms from a lineage of thousands of stages,
-which made the job look like it was stuck. The helper keeps only the final vertex values,
-cuts the lineage with `localCheckpoint()`, and frees the algorithm's intermediate graph.
-
-```scala
-def vertexResult[A: ClassTag](g: Graph[A, _]): RDD[(VertexId, A)] = {
-  val v = g.vertices.map(identity).localCheckpoint()
-  v.count()
-  g.unpersistVertices(blocking = false)
-  v
-}
-```
-
-Strongly connected components builds the longest lineage of all, over 100,000 stages. It
-runs last, and the results of every earlier step are saved before it starts, so that a
-failure there does not lose the rest of the work.
-
-### 5.7 Analysis with Spark SQL
+### 5.6 Analysis with Spark SQL
 
 Once the algorithm results are DataFrames, they are joined into one table with a row per
 paper. The rest of the analysis is done with Spark SQL.
@@ -281,42 +246,18 @@ where e<sub>cc</sub> is the number of citations inside community c, k<sub>c</sub
 and k<sub>c</sub><sup>in</sup> are the total out-degree and in-degree of its papers, and
 m is the number of citations. It is computed with a `groupBy` over the communities and one
 aggregation. To describe each large community, the job finds the words that appear much
-more often in its titles and abstracts than in the whole dataset (the share of the
-community's papers that use a word, divided by the share of all papers that use it). This
-uses `split`, `explode`, `groupBy` and a `row_number()` window to keep the top six words.
+more often in its titles and abstracts than in the whole dataset, using `split`,
+`explode`, `groupBy` and a `row_number()` window. Since all the results are small, they
+are collected to the driver and written as CSV files to `results/`.
 
-### 5.8 Writing the results
+### 5.7 Figures and the interactive explorer
 
-Every result of the job is small, so it is collected to the driver with `collect()` and
-written as CSV with plain Java IO (`java.nio.file.Files`). This also avoids Spark's
-Hadoop file output, which, like folder listing, needs `winutils.exe` on Windows. A helper
-`writeDf` writes any DataFrame to a CSV file, and everything the job prints is also saved
-to `results/summary.txt`.
-
-### 5.9 Figures, the interactive explorer and hosting
-
-The figures are drawn by `viz/make_figures.py` from the CSV files, using pandas,
-matplotlib and networkx. The Python script only draws what the Spark job already computed.
-
-The script also builds an interactive explorer of the 270 most central papers. It writes
-the papers, their citations and their abstracts to `network_data.js`, and the page
-`network.html` draws them on an HTML canvas with JavaScript. The page uses a small force
-simulation so that papers can be dragged, and it supports zooming, searching by title,
-author or arXiv ID, filtering by community, year and rank, and a play button that shows
-the network growing year by year. Clicking a paper shows its abstract and the papers it
-cites and is cited by.
-
-The explorer is hosted on Cloudflare Pages at <https://hepth-citation-explorer.pages.dev>.
-It was deployed with Cloudflare's command line tool, Wrangler:
-
-```bash
-npx wrangler login
-npx wrangler pages project create hepth-citation-explorer --production-branch main
-npx wrangler pages deploy site --project-name hepth-citation-explorer --branch main
-```
-
-The `site/` folder holds a copy of `figures/network.html` (as `index.html`) and
-`figures/network_data.js`.
+`viz/make_figures.py` draws the figures from the CSV results with pandas, matplotlib and
+networkx. It also exports the 270 papers with the highest PageRank to an interactive
+explorer (`network.html`), a JavaScript page where the papers can be searched, filtered
+by community and year, and clicked to see their abstract and citations. The explorer is
+hosted on Cloudflare Pages at <https://hepth-citation-explorer.pages.dev> and was deployed
+with `npx wrangler pages deploy site --project-name hepth-citation-explorer`.
 
 ## 6. Results
 
@@ -394,44 +335,23 @@ to follow time order.
 On the technical side, Scala and Spark were able to handle the whole analysis on a single
 laptop in about four minutes, from loading the raw files to writing the results. GraphX
 made the graph algorithms easy to use, and Spark SQL was a good fit for everything around
-them. Most of the effort went into managing how Spark runs the iterative algorithms,
-which is discussed in the next section.
+them. Most of the effort went into managing how Spark runs the iterative algorithms.
 
 ## 8. Experience with Scala and GraphX
 
 Overall, working with GraphX in Scala was a good experience. The built-in algorithms are
-each one method call, and the graph code is short and easy to read. Because the API is in
-Scala, the types of the graph and of each result are checked when the code is compiled,
-which helps catch mistakes before the job runs. GraphX only supports Scala, so it fit well with the
-focus of this class. It also works well together with Spark SQL. The vertex results can
-be turned into DataFrames with `toDF`, and from there the joins, window functions,
-correlation and aggregations were straightforward. The algorithms were also fast enough
-for this data: on 350,000 citations, PageRank took 31 seconds, label propagation 7.5
-seconds, connected components 4.3 seconds and triangle counting 1.9 seconds, on a laptop.
+each one method call, and because the API is in Scala, the types of the graph and of each
+result are checked when the code is compiled. GraphX also works well with Spark SQL: the
+vertex results become DataFrames with `toDF`, and from there the joins, window functions
+and aggregations were straightforward. Most algorithms were fast on this data, with
+PageRank taking 31 seconds and label propagation 7.5 seconds on a laptop.
 
-The difficult part was not calling the algorithms but managing how Spark runs them. The
-first problem was the long lineages of the iterative algorithms. When memory ran low,
-Spark evicted the cached results and recomputed them from the start, and the job looked
-like it had stopped for more than ten minutes. This was fixed with the `localCheckpoint()`
-helper described in section 5.6. The second problem was strongly connected components,
-which crashed with a `StackOverflowError` because of its lineage of over 100,000 stages.
-It worked after the thread stack was raised to 32 MB. It is also by far the slowest step,
-taking 166 seconds, which is 70% of the run. The usual fix is to checkpoint to reliable
-storage during the algorithm, but that needs HDFS or the Hadoop binaries for Windows,
-which were not available here.
-
-Running Spark on Windows was another challenge. Spark's Hadoop layer needs `winutils.exe`
-to list folders and to write output files, so the job was written to avoid both, by
-reading the abstracts archive as one file and writing the results with Java IO. On Linux
-or a cluster, this would not be an issue. Finally, GraphX is RDD-based and in maintenance
-mode, and it has no Python API. GraphFrames, which is based on DataFrames, is the more
-actively developed option, but it is a separate package that has to match the Spark and
-Scala versions.
-
-My conclusion is that GraphX is a good choice when the graph fits in the memory of the
-cluster and the work needs standard graph algorithms combined with Spark SQL. The
-algorithms are easy to use, but iterative jobs need care with caching, lineage and
-checkpointing, and this is where most of the time in this project went.
+The difficult part was managing how Spark runs the iterative algorithms. Each iteration
+adds to the RDD lineage, so caching and checkpointing had to be handled carefully, and
+strongly connected components alone took 166 seconds, 70% of the run. Also, GraphX is
+RDD-based and in maintenance mode, and GraphFrames, which is based on DataFrames, is the
+more actively developed option. My conclusion is that GraphX is a good choice when the
+graph fits in memory and the work needs standard graph algorithms combined with Spark SQL.
 
 ## 9. Limitations
 
@@ -449,7 +369,7 @@ community come from a simple word frequency measure, not from a topic model.
 |---|---|
 | `build.sbt`, `project/` | sbt build (Scala 2.13.10, Spark 3.5.10: spark-sql, spark-graphx) |
 | `src/main/scala/CitationGraph.scala` | The whole Spark analysis in Scala |
-| `run-local.sh` | Runs the job with `java` directly, after exporting the classpath |
+| `run-local.sh` | Runs the job with `java` directly, without sbt |
 | `results/` | Outputs of the reported run |
 | `viz/make_figures.py` | Figures and explorer data from `results/` (Python) |
 | `viz/network.html` | The interactive explorer page (copied to `figures/`) |
