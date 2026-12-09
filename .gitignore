@@ -1,0 +1,23 @@
+# downloaded SNAP files (see README for the download commands)
+data/
+
+# sbt and build output
+target/
+project/target/
+project/project/
+.bsp/
+.metals/
+.idea/
+
+# local run files
+classpath.txt
+run.log
+*.log
+Citation_Graph_GraphX_Report_new.pdf
+
+# Python
+__pycache__/
+*.pyc
+
+# Wrangler (Cloudflare CLI) cache
+.wrangler/
